@@ -1,0 +1,4 @@
+.idea/
+.vite/
+.DS_Store
+.claude/settings.local.json

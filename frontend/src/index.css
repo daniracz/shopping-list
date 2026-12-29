@@ -1,0 +1,1276 @@
+/* Design direction: a calm, warm "kitchen notepad" — warm paper neutrals, a deep herb green for
+   actions, amber for gentle hints. Built for one-handed use in a store aisle: big tick targets,
+   quiet chrome, the list itself is the loudest thing on screen. System fonts only, so the
+   installed PWA renders identically offline. */
+
+:root {
+  --bg: #f7f5f0;
+  --surface: #ffffff;
+  --surface-2: #efece5;
+  --border: #e4e0d6;
+  --border-strong: #cdc7b8;
+  --text: #1d2420;
+  --muted: #5d655f;
+  --accent: #2b7a4b;
+  --accent-strong: #1f5e39;
+  --accent-soft: #e2efe5;
+  --accent-text: #ffffff;
+  --warn-soft: #fbefd3;
+  --warn-text: #74470a;
+  --danger: #b3261e;
+  --danger-soft: #fbe9e6;
+  --ring: color-mix(in srgb, var(--accent) 45%, transparent);
+  --shadow-sm: 0 1px 2px rgb(40 36 25 / 0.06);
+  --shadow-lg: 0 12px 32px -8px rgb(40 36 25 / 0.22), 0 2px 6px rgb(40 36 25 / 0.08);
+
+  --tint-0-bg: #dcefe2;
+  --tint-0-fg: #1f5e39;
+  --tint-1-bg: #fbe3cf;
+  --tint-1-fg: #8a3f0c;
+  --tint-2-bg: #dde7f7;
+  --tint-2-fg: #24467e;
+  --tint-3-bg: #f5dde6;
+  --tint-3-fg: #852a4c;
+  --tint-4-bg: #e9e2f6;
+  --tint-4-fg: #4f3784;
+  --tint-5-bg: #f3ecc9;
+  --tint-5-fg: #665510;
+
+  --font-ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: ui-rounded, 'SF Pro Rounded', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --tap: 44px;
+
+  font: 16px/1.5 var(--font-ui);
+  color-scheme: light;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111512;
+    --surface: #1a1f1b;
+    --surface-2: #232a25;
+    --border: #2b332d;
+    --border-strong: #3d4740;
+    --text: #e8ede9;
+    --muted: #9ba79f;
+    --accent: #5cbf85;
+    --accent-strong: #84d6a5;
+    --accent-soft: #1c3326;
+    --accent-text: #0b120d;
+    --warn-soft: #362b13;
+    --warn-text: #f1cd85;
+    --danger: #f2857c;
+    --danger-soft: #3a1e1b;
+    --shadow-sm: none;
+    --shadow-lg: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px var(--border);
+
+    --tint-0-bg: #1f3a29;
+    --tint-0-fg: #9fdcb6;
+    --tint-1-bg: #432816;
+    --tint-1-fg: #f6be93;
+    --tint-2-bg: #1e2d47;
+    --tint-2-fg: #a9c3f0;
+    --tint-3-bg: #43202e;
+    --tint-3-fg: #f0aac5;
+    --tint-4-bg: #2f2547;
+    --tint-4-fg: #c9b6f2;
+    --tint-5-bg: #3a3315;
+    --tint-5-fg: #e6d488;
+
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.icon {
+  flex: none;
+}
+
+/* ---------- Buttons ---------- */
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: var(--tap);
+  padding: 0 1.125rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.1s;
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+button:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: default;
+}
+
+button.secondary {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+button.ghost {
+  background: transparent;
+  color: var(--text);
+}
+
+button.ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+button.danger {
+  background: transparent;
+  color: var(--danger);
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+button.small {
+  min-height: 36px;
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
+}
+
+button.block {
+  width: 100%;
+}
+
+.icon-button {
+  width: var(--tap);
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+/* ---------- Inputs ---------- */
+
+input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 0.875rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+input::placeholder {
+  color: var(--muted);
+}
+
+input:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+/* ---------- App shell ---------- */
+
+.app {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 0 1rem calc(3rem + env(safe-area-inset-bottom));
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: max(0.75rem, env(safe-area-inset-top)) 0 0.75rem;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: var(--tap);
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brand-mark {
+  flex: none;
+  display: block;
+}
+
+.account-trigger {
+  width: var(--tap);
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+}
+
+.account-trigger:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  padding-top: 0.5rem;
+}
+
+.page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.title-row h2 {
+  padding-top: 0.25rem;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.125rem;
+  min-height: 36px;
+  margin-left: -0.375rem;
+  padding: 0 0.5rem 0 0.125rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.back:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 0.25rem;
+  color: var(--muted);
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.meta,
+.muted {
+  color: var(--muted);
+}
+
+.meta,
+.small-text {
+  font-size: 0.875rem;
+}
+
+/* ---------- Grouped list (one surface, rows divided) ---------- */
+
+.group {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  list-style: none;
+}
+
+.group-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group > li + li,
+.group-list > li + li,
+.group-list + .group-form,
+.group-list + .invite-box,
+.group > .group-row + .group-row {
+  border-top: 1px solid var(--border);
+}
+
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 64px;
+  padding: 0.625rem 1rem;
+}
+
+a.group-row {
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 0.15s;
+}
+
+a.group-row:hover {
+  background: var(--surface-2);
+}
+
+a.group-row:focus-visible {
+  outline-offset: -3px;
+}
+
+.row-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.row-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+}
+
+.group-form {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  color: var(--muted);
+}
+
+.group-form input {
+  border-color: transparent;
+  background: transparent;
+  padding-left: 0.25rem;
+}
+
+.group-form input:focus {
+  box-shadow: none;
+  border-color: transparent;
+}
+
+.group-form:focus-within {
+  background: var(--surface-2);
+  color: var(--accent);
+}
+
+.count-pill {
+  min-width: 1.75rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- Avatars ---------- */
+
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+}
+
+.avatar-sm {
+  width: 24px;
+  height: 24px;
+  font-size: 0.625rem;
+}
+
+.avatar-md {
+  width: 36px;
+  height: 36px;
+  font-size: 0.8125rem;
+}
+
+.avatar-lg {
+  width: 64px;
+  height: 64px;
+  font-size: 1.375rem;
+}
+
+.tint-0 { background: var(--tint-0-bg); color: var(--tint-0-fg); }
+.tint-1 { background: var(--tint-1-bg); color: var(--tint-1-fg); }
+.tint-2 { background: var(--tint-2-bg); color: var(--tint-2-fg); }
+.tint-3 { background: var(--tint-3-bg); color: var(--tint-3-fg); }
+.tint-4 { background: var(--tint-4-bg); color: var(--tint-4-fg); }
+.tint-5 { background: var(--tint-5-bg); color: var(--tint-5-fg); }
+
+.avatar-stack {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.avatar-stack-faces {
+  display: inline-flex;
+}
+
+.avatar-stack-faces .avatar {
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.avatar-stack-faces .avatar + .avatar {
+  margin-left: -6px;
+}
+
+/* ---------- Menu ---------- */
+
+.menu {
+  position: relative;
+  flex: none;
+}
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 20;
+  min-width: 13rem;
+  padding: 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  animation: menu-in 0.14s ease-out;
+  transform-origin: top right;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+}
+
+.menu-header {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem 0.625rem 0.625rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.menu-item {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0 0.625rem;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.menu-item.danger {
+  color: var(--danger);
+}
+
+.menu-item.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+/* ---------- Feedback states ---------- */
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.9375rem;
+}
+
+.banner-text {
+  flex: 1;
+  padding: 0.25rem 0;
+}
+
+.banner-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.banner-error button.ghost {
+  color: var(--danger);
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: 0.875rem;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 2rem 1.25rem;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty-state p {
+  max-width: 34ch;
+  margin: 0;
+}
+
+.empty-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 0.25rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.empty-title {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+
+.empty-state a,
+.empty-state button {
+  margin-top: 0.5rem;
+}
+
+.skeleton {
+  display: block;
+  height: 0.75rem;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--border) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+.skeleton-avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+
+.skeleton-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.skeleton-short {
+  width: 28%;
+  height: 0.625rem;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* ---------- Sign-in / standalone screens ---------- */
+
+.splash {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 1.5rem 1rem;
+}
+
+.splash-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 380px;
+  text-align: center;
+}
+
+.splash-card h1 {
+  margin: 0.5rem 0 0;
+  font-size: 2rem;
+  line-height: 1.15;
+}
+
+.splash-card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.splash-card .lead {
+  color: var(--text);
+  font-size: 1.0625rem;
+}
+
+.splash-card .banner {
+  width: 100%;
+  text-align: left;
+}
+
+.login-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  font-size: 0.875rem;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  margin-top: 0.5rem;
+  text-align: left;
+}
+
+.login-form button[type='submit'] {
+  margin-top: 0.5rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.field label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.field-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.field-label a {
+  font-size: 0.875rem;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+}
+
+.field-hint {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+/* An in-page action that reads as a link (e.g. switching between sign-in and sign-up). */
+button.link-button {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The show/hide toggle sits inside the field's border, so the pair reads as one input. */
+.password-field {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.password-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.password-field input,
+.password-field input:focus {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.password-field .icon-button {
+  border-radius: var(--radius-sm);
+}
+
+.splash-points {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0.75rem 0 0;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.9375rem;
+  list-style: none;
+  text-align: left;
+}
+
+.splash-points li {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.splash-points .icon {
+  color: var(--accent);
+}
+
+.invite-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 2rem 1.25rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  text-align: center;
+}
+
+.invite-card h2 {
+  font-size: 1.5rem;
+}
+
+.invite-card p {
+  max-width: 36ch;
+  margin: 0;
+  color: var(--muted);
+}
+
+.invite-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 320px;
+  margin-top: 0.75rem;
+}
+
+/* ---------- Household page ---------- */
+
+.invite-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.invite-box p {
+  margin: 0;
+}
+
+.invite-link {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.invite-link input {
+  flex: 1 1 100%;
+  background: var(--surface-2);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 0.8125rem;
+}
+
+.invite-link button {
+  flex: 1;
+}
+
+.danger-zone {
+  display: flex;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.danger-zone button {
+  margin-left: -0.5rem;
+}
+
+/* ---------- List page ---------- */
+
+.rename-form {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.rename-form input {
+  flex: 1 1 12rem;
+  font-family: var(--font-display);
+  font-size: 1.375rem;
+  font-weight: 700;
+}
+
+.progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.progress-label {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-label strong {
+  color: var(--text);
+}
+
+.progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Only shown while the live connection is down; a healthy connection needs no chrome. */
+.live-status {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.live-status::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+
+/* The composer stays pinned while scrolling a long list, so adding never needs a scroll back up. */
+.composer {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: -0.5rem -1rem 0;
+  padding: 0.5rem 1rem;
+  background: var(--bg);
+}
+
+.composer-field {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.25rem 0.25rem 0.625rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--muted);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.composer-field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.composer-field input {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  padding: 0 0.375rem;
+}
+
+.composer-field input:focus {
+  box-shadow: none;
+}
+
+.composer-field .qty-input {
+  flex: 0 0 4.75rem;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  padding-left: 0.75rem;
+}
+
+.composer-field button {
+  width: 44px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+.item-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item-row {
+  display: flex;
+  align-items: stretch;
+  min-height: 60px;
+}
+
+.item-list > li + li {
+  border-top: 1px solid var(--border);
+}
+
+/* The whole left column is the tick target (56px wide, full row height). */
+.tick {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 56px;
+  cursor: pointer;
+}
+
+.tick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.tick-box {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--border-strong);
+  border-radius: 999px;
+  color: transparent;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.tick:hover .tick-box {
+  border-color: var(--accent);
+}
+
+.tick input:focus-visible + .tick-box {
+  outline: 3px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.tick input:checked + .tick-box {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.item-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.125rem;
+  min-width: 0;
+  padding: 0.625rem 1rem 0.625rem 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-weight: 400;
+  text-align: left;
+}
+
+.item-main:hover:not(:disabled) {
+  background: none;
+}
+
+.item-main:active:not(:disabled) {
+  transform: none;
+}
+
+.item-main:focus-visible {
+  outline-offset: -3px;
+}
+
+.item-name {
+  font-size: 1.0625rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.qty {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 0.4375rem;
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.item-list.done {
+  background: transparent;
+  box-shadow: none;
+}
+
+.item-list.done .item-name {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+
+.item-editor {
+  padding: 0.875rem 1rem;
+  background: var(--surface-2);
+}
+
+.item-editor form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.editor-fields {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.editor-fields .qty-input {
+  flex: 0 0 6rem;
+}
+
+.editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+}
+
+.editor-actions .danger {
+  margin-left: -0.5rem;
+}
+
+.editor-actions > span {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Feedback on tick: the box pops and the row briefly glows green before settling in "Bought". */
+.item-row.just-ticked .tick-box {
+  animation: tick-pop 0.32s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.item-row.just-ticked {
+  animation: row-glow 0.9s ease-out;
+}
+
+@keyframes tick-pop {
+  0% {
+    transform: scale(0.7);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes row-glow {
+  from {
+    background: var(--accent-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
