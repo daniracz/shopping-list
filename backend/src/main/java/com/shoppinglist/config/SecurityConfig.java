@@ -31,7 +31,7 @@ public class SecurityConfig {
 				.cors(Customizer.withDefaults())
 				.sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
-						.requestMatchers("/actuator/health", "/actuator/info").permitAll()
+						.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
 						// Browsers can't send an Authorization header on a WebSocket handshake; the live
 						// handler authenticates with the token in the first message instead.
 						.requestMatchers("/api/live").permitAll()

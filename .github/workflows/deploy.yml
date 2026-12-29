@@ -1,0 +1,57 @@
+name: Deploy
+
+# Deploys the images of one commit to Kubernetes with deploy/deploy.sh. Manual; refuses to run unless the
+# Images workflow succeeded for that commit. Deploys the head of the chosen branch, or an older commit
+# (full SHA) for a rollback.
+#
+# Repository variable: APP_HOST (public host name of the app).
+# Environment secret (production): KUBECONFIG (contents of a kubeconfig for the target cluster).
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA to deploy (empty = head of the chosen branch)
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: deploy-production
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+      - name: Require a successful Images run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow images.yml --commit "$sha" --status success \
+            --json databaseId --jq length)
+          if [ "$runs" -eq 0 ]; then
+            echo "::error::No successful Images run for $sha; run Images first"
+            exit 1
+          fi
+          echo "TAG=sha-${sha::7}" >> "$GITHUB_ENV"
+          echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
+      - name: Write kubeconfig
+        env:
+          KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG }}
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
+          printf '%s' "$KUBECONFIG_CONTENT" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - run: deploy/deploy.sh "$TAG"
+        env:
+          APP_HOST: ${{ vars.APP_HOST }}
+      - run: echo "Deployed \`$TAG\` to https://$APP_HOST" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          APP_HOST: ${{ vars.APP_HOST }}

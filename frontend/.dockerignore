@@ -1,0 +1,6 @@
+node_modules
+dist
+dev-dist
+.env.development
+.env.*.local
+*.local

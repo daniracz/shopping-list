@@ -44,3 +44,8 @@ dependencies {
 tasks.withType<Test> {
 	useJUnitPlatform()
 }
+
+// Fixed name so backend/Dockerfile can copy it.
+tasks.bootJar {
+	archiveFileName = "app.jar"
+}

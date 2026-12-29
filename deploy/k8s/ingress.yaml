@@ -1,0 +1,30 @@
+# One host: /api (REST + the /api/live WebSocket) goes to the backend, everything else to the frontend.
+# APP_HOST is replaced by deploy.sh. Assumes ingress-nginx; add TLS (e.g. cert-manager) for production.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shopping-list
+  annotations:
+    # Keep idle live-update sockets open longer than the default 60s.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: APP_HOST
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 8080

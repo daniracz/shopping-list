@@ -15,6 +15,8 @@ Shared shopping lists for couples and families. Everyone in a household can add,
 backend/    Spring Boot API              (http://localhost:8080)
 frontend/   React PWA                    (http://localhost:5173)
 infra/      docker-compose: Postgres + Keycloak (http://localhost:8180)
+deploy/     Kubernetes manifests + deploy.sh (see deploy/README.md)
+.github/    CI, image and deploy workflows
 ```
 
 ## Running locally
@@ -76,6 +78,11 @@ See [docs/FEATURES.md](docs/FEATURES.md) for what's done, in progress and planne
   through the Keycloak Admin REST API, authenticating as the service account of `shopping-list-backend` (which
   holds only `realm-management`'s `manage-users`), then signs them in as above. New users get the realm's default
   roles, which include `user`. Keycloak's own registration page is turned off, so this is the only way in.
+- **Delivery** — CI runs the backend tests and frontend lint/build on every push; after CI passes on `main`
+  the manual Images workflow pushes `sha-<commit>`-tagged images to GHCR, and the manual Deploy workflow runs
+  `deploy/deploy.sh <tag>` (kustomize + `kubectl apply`). Each manual step refuses to run unless the previous one
+  succeeded for the same commit. One ingress host serves `/api` from the backend and
+  everything else from an nginx frontend image. The frontend's `VITE_*` settings are baked in at image build time.
 - **Local user mirror** — on each authenticated request the backend upserts `app_user` from the JWT
   (`sub`, `name`, `email`) so domain tables can reference users.
 - **Offline-first sync** (planned):

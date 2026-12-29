@@ -1,0 +1,67 @@
+name: Images
+
+# Builds the backend and frontend images for the head of the chosen branch and pushes them to GHCR as
+# ghcr.io/<owner>/shopping-list-{backend,frontend}:sha-<short commit>. Manual; refuses to run unless CI passed
+# for that commit.
+#
+# Repository variables: VITE_API_URL, VITE_OIDC_AUTHORITY, VITE_OIDC_CLIENT_ID (baked into the frontend bundle).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  packages: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      registry: ${{ steps.vars.outputs.registry }}
+      tag: ${{ steps.vars.outputs.tag }}
+    steps:
+      - name: Require a successful CI run for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --status success \
+            --json databaseId --jq length)
+          if [ "$runs" -eq 0 ]; then
+            echo "::error::CI has not passed for $GITHUB_SHA; run Images after CI succeeds"
+            exit 1
+          fi
+      - id: vars
+        run: |
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  push:
+    needs: check
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [backend, frontend]
+    env:
+      IMAGE: ${{ needs.check.outputs.registry }}/shopping-list-${{ matrix.app }}:${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.app }}
+          push: true
+          tags: ${{ env.IMAGE }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          build-args: |
+            VITE_API_URL=${{ vars.VITE_API_URL }}
+            VITE_OIDC_AUTHORITY=${{ vars.VITE_OIDC_AUTHORITY }}
+            VITE_OIDC_CLIENT_ID=${{ vars.VITE_OIDC_CLIENT_ID }}
+          cache-from: type=gha,scope=${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+      - run: echo "Pushed \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
