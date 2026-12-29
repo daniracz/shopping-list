@@ -1,7 +1,7 @@
 name: Deploy
 
-# Deploys the images of one commit to Kubernetes with deploy/deploy.sh. Manual; refuses to run unless the
-# Images workflow succeeded for that commit. Deploys the head of the chosen branch, or an older commit
+# Deploys the images of one commit to Kubernetes with deploy/deploy.sh. Manual; waits for Images if it is still
+# running for that commit, and refuses to run unless Images succeeded. Deploys the head of the chosen branch, or an older commit
 # (full SHA) for a rollback.
 #
 # Repository variable: APP_HOST (public host name of the app).
@@ -24,22 +24,25 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 80
     environment: production
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.commit || github.sha }}
-      - name: Require a successful Images run for this commit
+      - name: Require the deploy settings
+        env:
+          APP_HOST: ${{ vars.APP_HOST }}
+          KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG }}
+        run: |
+          [ -n "$APP_HOST" ] || { echo "::error::Set the repository variable APP_HOST (see deploy/README.md)"; exit 1; }
+          [ -n "$KUBECONFIG_CONTENT" ] || { echo "::error::Set the secret KUBECONFIG on the production environment (see deploy/README.md)"; exit 1; }
+      - name: Require a successful Images run for this commit (waits while Images is running)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha=$(git rev-parse HEAD)
-          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow images.yml --commit "$sha" --status success \
-            --json databaseId --jq length)
-          if [ "$runs" -eq 0 ]; then
-            echo "::error::No successful Images run for $sha; run Images first"
-            exit 1
-          fi
+          .github/scripts/wait-for-run.sh images.yml "$sha"
           echo "TAG=sha-${sha::7}" >> "$GITHUB_ENV"
           echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
       - name: Write kubeconfig

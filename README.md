@@ -80,8 +80,8 @@ See [docs/FEATURES.md](docs/FEATURES.md) for what's done, in progress and planne
   roles, which include `user`. Keycloak's own registration page is turned off, so this is the only way in.
 - **Delivery** — CI runs the backend tests and frontend lint/build on every push; after CI passes on `main`
   the manual Images workflow pushes `sha-<commit>`-tagged images to GHCR, and the manual Deploy workflow runs
-  `deploy/deploy.sh <tag>` (kustomize + `kubectl apply`). Each manual step refuses to run unless the previous one
-  succeeded for the same commit. One ingress host serves `/api` from the backend and
+  `deploy/deploy.sh <tag>` (kustomize + `kubectl apply`). Each manual step waits while the previous one is still running
+  for the same commit and refuses to run unless it succeeded. One ingress host serves `/api` from the backend and
   everything else from an nginx frontend image. The frontend's `VITE_*` settings are baked in at image build time.
 - **Local user mirror** — on each authenticated request the backend upserts `app_user` from the JWT
   (`sub`, `name`, `email`) so domain tables can reference users.

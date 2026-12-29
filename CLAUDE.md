@@ -30,8 +30,8 @@ npm run lint                                         # oxlint
 The frontend has no unit tests; `npm run build && npm run lint` is the check.
 
 CI/CD: `.github/workflows/` — `ci.yml` tests + builds on push; `images.yml` (manual) pushes images to GHCR;
-`deploy.yml` (manual) deploys to Kubernetes via `deploy/deploy.sh`. Each manual step checks (`gh run list --commit`)
-that the previous workflow succeeded for the same commit. Setup, variables and secrets: `deploy/README.md`.
+`deploy.yml` (manual) deploys to Kubernetes via `deploy/deploy.sh`. Each manual step runs `.github/scripts/wait-for-run.sh`
+(`gh run list --commit`): it waits while the previous workflow is running for the same commit, then requires success. Setup, variables and secrets: `deploy/README.md`.
 The backend jar is named `app.jar` (`backend/Dockerfile` relies on it); Kubernetes probes use
 `/actuator/health/liveness|readiness`, permitted anonymously in `SecurityConfig`.
 
