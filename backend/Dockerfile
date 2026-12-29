@@ -1,7 +1,7 @@
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /src
 # Resolve dependencies in their own layer so source changes don't re-download them.
-COPY gradlew settings.gradle.kts build.gradle.kts ./
+COPY gradlew settings.gradle build.gradle ./
 COPY gradle gradle
 RUN ./gradlew --no-daemon dependencies > /dev/null
 COPY src src
