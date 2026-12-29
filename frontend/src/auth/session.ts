@@ -2,7 +2,9 @@
 // kept in localStorage so the installed PWA still knows who you are when it starts offline. The password is
 // only ever sent to the backend, never stored.
 
-const API_URL = import.meta.env.VITE_API_URL
+import { config } from '../config.ts'
+
+const API_URL = config.apiUrl
 const KEY = 'session'
 /** Refresh a little before expiry so a request never leaves with a token that dies in flight. */
 const REFRESH_MARGIN_MS = 30_000

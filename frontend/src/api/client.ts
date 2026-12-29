@@ -1,6 +1,8 @@
 import { accessToken, refresh } from '../auth/session.ts'
 
-const API_URL = import.meta.env.VITE_API_URL
+import { config } from '../config.ts'
+
+const API_URL = config.apiUrl
 
 export class ApiError extends Error {
   readonly status: number

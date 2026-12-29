@@ -17,6 +17,9 @@ spec:
       containers:
         - name: frontend
           image: shopping-list-frontend # replaced by deploy.sh
+          envFrom:
+            - configMapRef:
+                name: frontend-config # generated per environment by deploy.sh
           ports:
             - containerPort: 8080
           readinessProbe:

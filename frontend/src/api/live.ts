@@ -1,4 +1,5 @@
 import { accessToken } from '../auth/session.ts'
+import { config } from '../config.ts'
 import type { Item } from './lists.ts'
 
 // Live updates for one open list over a WebSocket. Writes still go through the REST API; the socket
@@ -22,7 +23,8 @@ interface WatchHandlers {
   onNoAccess: () => void
 }
 
-const LIVE_URL = `${import.meta.env.VITE_API_URL.replace(/^http/, 'ws')}/api/live`
+// Relative to the page when the API is on the app's own origin.
+const LIVE_URL = new URL('/api/live', config.apiUrl || location.origin).href.replace(/^http/, 'ws')
 const NO_ACCESS = 4004
 const MAX_RETRY_MS = 30_000
 

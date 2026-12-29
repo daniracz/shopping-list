@@ -30,8 +30,12 @@ npm run lint                                         # oxlint
 The frontend has no unit tests; `npm run build && npm run lint` is the check.
 
 CI/CD: `.github/workflows/` — `ci.yml` tests + builds on push; `images.yml` (manual) pushes images to GHCR;
-`deploy.yml` (manual) deploys to Kubernetes via `deploy/deploy.sh`. Each manual step runs `.github/scripts/wait-for-run.sh`
+`deploy.yml` (manual) deploys to a chosen GitHub environment's Kubernetes via `deploy/deploy.sh`. Each manual step runs `.github/scripts/wait-for-run.sh`
 (`gh run list --commit`): it waits while the previous workflow is running for the same commit, then requires success. Setup, variables and secrets: `deploy/README.md`.
+Versioning: frontend and backend share `major.minor.update`; `VERSION` (repo root) holds major.minor, and Images
+(`.github/scripts/next-version.sh`) assigns the update number from the `v*` git tags and tags the commit. It reaches
+the builds as `-PappVersion` (backend, `/actuator/info`) and `VITE_APP_VERSION` (frontend, account menu); other
+builds are `<major.minor>.0-dev`. Images are tagged `<version>` and `sha-<short commit>`; Deploy deploys a version.
 The backend jar is named `app.jar` (`backend/Dockerfile` relies on it); Kubernetes probes use
 `/actuator/health/liveness|readiness`, permitted anonymously in `SecurityConfig`.
 
@@ -100,6 +104,10 @@ Connections are held in memory — this only works with a single backend instanc
   than the local `version`; `deletedIds` stops late saves from reviving deleted items.
 - `src/db/db.ts` (Dexie/IndexedDB local-first store with outbox) is defined but **not wired into the UI**
   yet (F-20); sync endpoints (`/api/sync`, outbox push) are still planned.
+- Per-environment settings come from `src/config.ts`, never `import.meta.env` directly: images read
+  `window.APP_CONFIG` from `/config.js`, which the container's nginx renders from its env (`API_URL`,
+  `OIDC_AUTHORITY`, `OIDC_CLIENT_ID`; `nginx.conf.template`), so one image serves every environment. The dev
+  server serves an empty `/config.js`, falling back to `VITE_*` in `.env.development`. Empty `apiUrl` = same origin.
 - Design system: CSS custom-property tokens in `src/index.css` (light + dark), shared UI in
   `src/components/` (inline SVG `Icon` set, `Avatar`, `Menu`, loading/empty/error `States`). System fonts
   only and no icon/font dependencies, so the installed PWA renders identically offline.

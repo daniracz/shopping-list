@@ -571,6 +571,14 @@ a.group-row:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.menu-footer {
+  padding: 0.5rem 0.625rem 0.25rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 .menu-item {
   justify-content: flex-start;
   width: 100%;

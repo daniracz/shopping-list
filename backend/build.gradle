@@ -5,7 +5,10 @@ plugins {
 }
 
 group = 'com.shoppinglist'
-version = '0.0.1-SNAPSHOT'
+// Images builds pass the release version (-PappVersion=1.0.12, see .github/workflows/images.yml); any other build
+// is a dev build of the major.minor in ../VERSION. Shown by /actuator/info.
+def versionFile = file('../VERSION')
+version = findProperty('appVersion') ?: "${versionFile.exists() ? versionFile.text.trim() : '0.0'}.0-dev"
 
 java {
 	toolchain {
@@ -43,6 +46,13 @@ dependencies {
 
 tasks.withType(Test).configureEach {
 	useJUnitPlatform()
+}
+
+springBoot {
+	buildInfo {
+		// Keeps the build reproducible and up to date between runs.
+		excludes = ['time']
+	}
 }
 
 // Fixed name so backend/Dockerfile can copy it.

@@ -1,6 +1,7 @@
 package com.shoppinglist.config;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,7 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.shoppinglist.TestcontainersConfiguration;
 
-/** The Kubernetes probes in deploy/k8s/backend.yaml call these without a token. */
+/** The Kubernetes probes in deploy/k8s/backend.yaml call these without a token; /actuator/info shows the version. */
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -30,6 +31,13 @@ class HealthProbesTest {
 		mvc.perform(get("/actuator/health/readiness"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("UP"));
+	}
+
+	@Test
+	void infoShowsApplicationVersionWithoutToken() throws Exception {
+		mvc.perform(get("/actuator/info"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.build.version").value(matchesPattern("\\d+\\.\\d+\\.\\d+(-dev)?")));
 	}
 
 }

@@ -79,10 +79,15 @@ See [docs/FEATURES.md](docs/FEATURES.md) for what's done, in progress and planne
   holds only `realm-management`'s `manage-users`), then signs them in as above. New users get the realm's default
   roles, which include `user`. Keycloak's own registration page is turned off, so this is the only way in.
 - **Delivery** — CI runs the backend tests and frontend lint/build on every push; after CI passes on `main`
-  the manual Images workflow pushes `sha-<commit>`-tagged images to GHCR, and the manual Deploy workflow runs
-  `deploy/deploy.sh <tag>` (kustomize + `kubectl apply`). Each manual step waits while the previous one is still running
+  the manual Images workflow gives the commit a version and pushes images tagged with it (and `sha-<commit>`) to
+  GHCR, and the manual Deploy workflow runs `deploy/deploy.sh <version>` (kustomize + `kubectl apply`). Each manual step waits while the previous one is still running
   for the same commit and refuses to run unless it succeeded. One ingress host serves `/api` from the backend and
-  everything else from an nginx frontend image. The frontend's `VITE_*` settings are baked in at image build time.
+  everything else from an nginx frontend image. The images hold no environment settings: one build goes to
+  every GitHub environment, and the frontend container serves its URLs (`API_URL`, `OIDC_AUTHORITY`) from its
+  environment as `/config.js`, read by the app at startup; without `API_URL` the app calls `/api` on its own host.
+- **Versioning** — frontend and backend share one version `major.minor.update`: `VERSION` holds major.minor
+  (changed by hand), and each Images run takes the next update number from the `v<major.minor>.*` git tags and
+  tags the commit. Images are tagged with both the version and the commit; builds outside Images are `-dev`.
 - **Local user mirror** — on each authenticated request the backend upserts `app_user` from the JWT
   (`sub`, `name`, `email`) so domain tables can reference users.
 - **Offline-first sync** (planned):

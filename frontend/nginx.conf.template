@@ -2,6 +2,13 @@ server {
     listen 8080;
     root /usr/share/nginx/html;
 
+    # Per-environment settings for the app (src/config.ts), filled in from the container environment at startup.
+    location = /config.js {
+        default_type text/javascript;
+        add_header Cache-Control "no-cache";
+        return 200 'window.APP_CONFIG = {"apiUrl":"${API_URL}","oidcAuthority":"${OIDC_AUTHORITY}","oidcClientId":"${OIDC_CLIENT_ID}"}';
+    }
+
     # Client-side routes fall back to the app shell.
     location / {
         try_files $uri $uri/ /index.html;
