@@ -1,190 +1,106 @@
 package com.shoppinglist.household;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.hasSize;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.servlet.MockMvc;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.oauth2.jwt.Jwt;
 
-import com.jayway.jsonpath.JsonPath;
-import com.shoppinglist.TestUser;
-import com.shoppinglist.TestcontainersConfiguration;
+import com.shoppinglist.household.HouseholdController.CreateHouseholdRequest;
+import com.shoppinglist.household.HouseholdController.InviteResponse;
+import com.shoppinglist.household.Membership.Role;
+import com.shoppinglist.user.AppUser;
+import com.shoppinglist.user.CurrentUserService;
 
-@Import(TestcontainersConfiguration.class)
-@SpringBootTest
-@AutoConfigureMockMvc
+/** {@link HouseholdController} and {@link InviteController}: caller resolution and response mapping. */
+@ExtendWith(MockitoExtension.class)
 class HouseholdControllerTest {
 
-	@Autowired
-	MockMvc mvc;
+	static final UUID ALICE = UUID.randomUUID();
 
-	@Autowired
-	HouseholdRepository households;
+	final Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject(ALICE.toString()).build();
 
-	@Autowired
-	InviteRepository invites;
+	final UUID householdId = UUID.randomUUID();
 
-	// Fresh users per test so tests don't share state through the database.
-	final TestUser alice = new TestUser("Alice");
+	final HouseholdDetail detail = new HouseholdDetail(householdId, "Home", Role.OWNER, Instant.now(), List.of());
 
-	final TestUser bob = new TestUser("Bob");
+	@Mock
+	HouseholdService householdService;
 
-	final TestUser carol = new TestUser("Carol");
+	@Mock
+	CurrentUserService currentUserService;
 
-	@Test
-	void createsHouseholdWithCreatorAsOwner() throws Exception {
-		mvc.perform(post("/api/households").with(alice.token())
-				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"  Home  \"}"))
-				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.name").value("Home"))
-				.andExpect(jsonPath("$.myRole").value("OWNER"))
-				.andExpect(jsonPath("$.members", hasSize(1)))
-				.andExpect(jsonPath("$.members[0].displayName").value("Alice"));
+	HouseholdController households;
 
-		mvc.perform(get("/api/households").with(alice.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$", hasSize(1)))
-				.andExpect(jsonPath("$[0].memberCount").value(1));
+	InviteController inviteController;
+
+	@BeforeEach
+	void controllers() {
+		when(currentUserService.syncFromToken(jwt)).thenReturn(new AppUser(ALICE, "Alice", null));
+		households = new HouseholdController(householdService, currentUserService);
+		inviteController = new InviteController(householdService, currentUserService);
 	}
 
 	@Test
-	void rejectsBlankName() throws Exception {
-		mvc.perform(post("/api/households").with(alice.token())
-				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\" \"}"))
-				.andExpect(status().isBadRequest());
+	void create_shouldAnswerCreatedWithLocation() {
+		when(householdService.create(ALICE, "Home")).thenReturn(detail);
+
+		ResponseEntity<HouseholdDetail> response = households.create(jwt, new CreateHouseholdRequest("Home"));
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+		assertThat(response.getHeaders().getLocation()).hasToString("/api/households/" + householdId);
+		assertThat(response.getBody()).isEqualTo(detail);
 	}
 
 	@Test
-	void hidesHouseholdFromNonMembers() throws Exception {
-		String id = createHousehold(alice, "Home");
+	void listAndGet_shouldReturnCallersHouseholds() {
+		HouseholdSummary summary = new HouseholdSummary(householdId, "Home", Role.OWNER, 1);
+		when(householdService.listForUser(ALICE)).thenReturn(List.of(summary));
+		when(householdService.get(ALICE, householdId)).thenReturn(detail);
 
-		mvc.perform(get("/api/households/" + id).with(bob.token())).andExpect(status().isNotFound());
-		mvc.perform(post("/api/households/" + id + "/invites").with(bob.token())).andExpect(status().isNotFound());
-		mvc.perform(delete("/api/households/" + id + "/members/me").with(bob.token()))
-				.andExpect(status().isNotFound());
-		mvc.perform(get("/api/households").with(bob.token())).andExpect(jsonPath("$", hasSize(0)));
+		assertThat(households.list(jwt)).containsExactly(summary);
+		assertThat(households.get(jwt, householdId)).isEqualTo(detail);
 	}
 
 	@Test
-	void inviteCanBeRedeemedOnceAndIsIdempotentForTheJoiner() throws Exception {
-		String id = createHousehold(alice, "Home");
-		String token = createInvite(alice, id);
+	void createInvite_shouldExposeOnlyTokenAndExpiry() {
+		Instant expiresAt = Instant.now().plusSeconds(60);
+		when(householdService.createInvite(ALICE, householdId))
+				.thenReturn(new Invite("tok", householdId, ALICE, expiresAt));
 
-		mvc.perform(get("/api/invites/" + token).with(bob.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.householdName").value("Home"))
-				.andExpect(jsonPath("$.invitedBy").value("Alice"))
-				.andExpect(jsonPath("$.alreadyMember").value(false));
-
-		mvc.perform(post("/api/invites/" + token + "/accept").with(bob.token()))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.myRole").value("MEMBER"))
-				.andExpect(jsonPath("$.members", hasSize(2)));
-
-		// Accepting again is harmless for the person who joined...
-		mvc.perform(post("/api/invites/" + token + "/accept").with(bob.token())).andExpect(status().isOk());
-		mvc.perform(get("/api/invites/" + token).with(bob.token()))
-				.andExpect(jsonPath("$.alreadyMember").value(true));
-
-		// ...but the token can't let anyone else in.
-		mvc.perform(post("/api/invites/" + token + "/accept").with(carol.token()))
-				.andExpect(status().isGone())
-				.andExpect(jsonPath("$.detail").value("This invite has already been used"));
-
-		mvc.perform(get("/api/households").with(alice.token())).andExpect(jsonPath("$[0].memberCount").value(2));
+		assertThat(households.createInvite(jwt, householdId)).isEqualTo(new InviteResponse("tok", expiresAt));
 	}
 
 	@Test
-	void rejectsExpiredInvite() throws Exception {
-		String id = createHousehold(alice, "Home");
-		String token = "expired-" + UUID.randomUUID();
-		invites.save(new Invite(token, UUID.fromString(id), alice.id(), Instant.now().minusSeconds(60)));
+	void leaveAndRemoveMember_shouldDelegateForCaller() {
+		UUID bob = UUID.randomUUID();
 
-		mvc.perform(get("/api/invites/" + token).with(bob.token())).andExpect(status().isGone());
-		mvc.perform(post("/api/invites/" + token + "/accept").with(bob.token())).andExpect(status().isGone());
+		households.leave(jwt, householdId);
+		households.removeMember(jwt, householdId, bob);
+
+		verify(householdService).leave(ALICE, householdId);
+		verify(householdService).removeMember(ALICE, householdId, bob);
 	}
 
 	@Test
-	void unknownInviteIsNotFound() throws Exception {
-		mvc.perform(get("/api/invites/does-not-exist").with(bob.token())).andExpect(status().isNotFound());
-	}
+	void invites_shouldPreviewAndAcceptForCaller() {
+		InvitePreview preview = new InvitePreview(householdId, "Home", "Bob", Instant.now(), false);
+		when(householdService.previewInvite(ALICE, "tok")).thenReturn(preview);
+		when(householdService.acceptInvite(ALICE, "tok")).thenReturn(detail);
 
-	@Test
-	void ownerLeavingHandsOwnershipToLongestStandingMember() throws Exception {
-		String id = createHousehold(alice, "Home");
-		join(bob, createInvite(alice, id));
-		join(carol, createInvite(alice, id));
-
-		mvc.perform(delete("/api/households/" + id + "/members/me").with(alice.token()))
-				.andExpect(status().isNoContent());
-
-		mvc.perform(get("/api/households/" + id).with(alice.token())).andExpect(status().isNotFound());
-		mvc.perform(get("/api/households/" + id).with(bob.token()))
-				.andExpect(jsonPath("$.myRole").value("OWNER"))
-				.andExpect(jsonPath("$.members", hasSize(2)));
-		mvc.perform(get("/api/households/" + id).with(carol.token()))
-				.andExpect(jsonPath("$.myRole").value("MEMBER"));
-	}
-
-	@Test
-	void lastMemberLeavingDeletesHousehold() throws Exception {
-		String id = createHousehold(alice, "Home");
-
-		mvc.perform(delete("/api/households/" + id + "/members/me").with(alice.token()))
-				.andExpect(status().isNoContent());
-
-		assertThat(households.existsById(UUID.fromString(id))).isFalse();
-	}
-
-	@Test
-	void onlyOwnerCanRemoveMembers() throws Exception {
-		String id = createHousehold(alice, "Home");
-		join(bob, createInvite(alice, id));
-		join(carol, createInvite(alice, id));
-
-		mvc.perform(delete("/api/households/" + id + "/members/" + carol.id()).with(bob.token()))
-				.andExpect(status().isForbidden());
-		mvc.perform(delete("/api/households/" + id + "/members/" + alice.id()).with(alice.token()))
-				.andExpect(status().isBadRequest());
-		mvc.perform(delete("/api/households/" + id + "/members/" + UUID.randomUUID()).with(alice.token()))
-				.andExpect(status().isNotFound());
-
-		mvc.perform(delete("/api/households/" + id + "/members/" + bob.id()).with(alice.token()))
-				.andExpect(status().isNoContent());
-		mvc.perform(get("/api/households/" + id).with(bob.token())).andExpect(status().isNotFound());
-	}
-
-	private String createHousehold(TestUser user, String name) throws Exception {
-		String body = mvc.perform(post("/api/households").with(user.token())
-				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"" + name + "\"}"))
-				.andExpect(status().isCreated())
-				.andReturn().getResponse().getContentAsString();
-		return JsonPath.read(body, "$.id");
-	}
-
-	private String createInvite(TestUser user, String householdId) throws Exception {
-		String body = mvc.perform(post("/api/households/" + householdId + "/invites").with(user.token()))
-				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.expiresAt").exists())
-				.andReturn().getResponse().getContentAsString();
-		return JsonPath.read(body, "$.token");
-	}
-
-	private void join(TestUser user, String token) throws Exception {
-		mvc.perform(post("/api/invites/" + token + "/accept").with(user.token())).andExpect(status().isOk());
+		assertThat(inviteController.preview(jwt, "tok")).isEqualTo(preview);
+		assertThat(inviteController.accept(jwt, "tok")).isEqualTo(detail);
 	}
 
 }

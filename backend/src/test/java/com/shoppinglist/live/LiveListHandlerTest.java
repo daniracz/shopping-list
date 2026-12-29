@@ -1,292 +1,324 @@
 package com.shoppinglist.live;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.assertj.core.api.InstanceOfAssertFactories.MAP;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
-import java.net.URI;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.springframework.http.MediaType;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.socket.CloseStatus;
+import org.springframework.web.socket.PingMessage;
 import org.springframework.web.socket.TextMessage;
-import org.springframework.web.socket.WebSocketHttpHeaders;
+import org.springframework.web.socket.WebSocketMessage;
 import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.client.standard.StandardWebSocketClient;
-import org.springframework.web.socket.handler.TextWebSocketHandler;
 
-import com.jayway.jsonpath.JsonPath;
-import com.shoppinglist.TestUser;
-import com.shoppinglist.TestcontainersConfiguration;
+import com.shoppinglist.common.NotFoundException;
+import com.shoppinglist.household.MembershipEnded;
+import com.shoppinglist.list.ItemView;
+import com.shoppinglist.list.ListEvent;
+import com.shoppinglist.list.ListEvent.ItemDeleted;
+import com.shoppinglist.list.ListEvent.ItemSaved;
+import com.shoppinglist.list.ListEvent.ItemsCleared;
+import com.shoppinglist.list.ListEvent.ListDeleted;
+import com.shoppinglist.list.ListEvent.ListRenamed;
+import com.shoppinglist.list.ListService;
 
-@Import({ TestcontainersConfiguration.class, LiveListHandlerTest.FakeTokens.class })
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
-@AutoConfigureMockMvc
+import tools.jackson.databind.json.JsonMapper;
+
+/** The subscribe protocol and fan-out, with mocked sockets, token decoder and list service. */
+@ExtendWith(MockitoExtension.class)
 class LiveListHandlerTest {
 
-	@Autowired
-	MockMvc mvc;
+	static final UUID ALICE = UUID.randomUUID();
 
-	@LocalServerPort
-	int port;
+	static final UUID BOB = UUID.randomUUID();
 
-	final TestUser alice = new TestUser("Alice");
+	static final UUID HOUSEHOLD = UUID.randomUUID();
 
-	final TestUser bob = new TestUser("Bob");
+	static final UUID LIST = UUID.randomUUID();
 
-	final TestUser outsider = new TestUser("Mallory");
+	static final String SUBSCRIBED = "{\"type\":\"subscribed\"}";
 
-	final StandardWebSocketClient client = new StandardWebSocketClient();
+	@Mock
+	JwtDecoder jwtDecoder;
 
-	final List<WebSocketSession> sessions = new ArrayList<>();
+	@Mock
+	ListService listService;
 
-	String householdId;
+	final JsonMapper json = JsonMapper.builder().build();
 
-	String listId;
+	LiveListHandler handler;
 
 	@BeforeEach
-	void householdWithAliceAndBobAndAList() throws Exception {
-		String body = mvc.perform(post("/api/households").with(alice.token())
-				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Home\"}"))
-				.andReturn().getResponse().getContentAsString();
-		householdId = JsonPath.read(body, "$.id");
-		String invite = mvc.perform(post("/api/households/" + householdId + "/invites").with(alice.token()))
-				.andReturn().getResponse().getContentAsString();
-		mvc.perform(post("/api/invites/" + JsonPath.read(invite, "$.token") + "/accept").with(bob.token()))
-				.andExpect(status().isOk());
-		listId = createList("Groceries");
+	void handler() {
+		handler = new LiveListHandler(jwtDecoder, listService, json);
 	}
 
-	@AfterEach
-	void closeSockets() throws Exception {
-		for (WebSocketSession session : sessions) {
-			if (session.isOpen()) {
-				session.close();
-			}
+	// --- subscribe
+
+	@Test
+	void subscribe_shouldConfirm_whenTokenIsValidAndUserMayReadTheList() throws Exception {
+		Client alice = connect();
+
+		subscribe(alice, ALICE, LIST);
+
+		assertThat(alice.texts()).containsExactly(SUBSCRIBED);
+		assertThat(alice.closed).isNull();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "not json", "{\"type\":\"hello\",\"token\":\"t\",\"listId\":\"%s\"}",
+			"{\"type\":\"subscribe\",\"token\":\"t\"}" })
+	void subscribe_shouldCloseWithBadMessage_whenMessageIsMalformed(String payload) throws Exception {
+		Client client = connect();
+
+		handler.handleTextMessage(client.session, new TextMessage(payload.formatted(LIST)));
+
+		assertThat(client.closed).isEqualTo(LiveListHandler.BAD_MESSAGE);
+	}
+
+	@Test
+	void subscribe_shouldCloseUnauthorized_whenTokenIsMissing() throws Exception {
+		Client client = connect();
+
+		handler.handleTextMessage(client.session, subscribeMessage(" ", LIST));
+
+		assertThat(client.closed).isEqualTo(LiveListHandler.UNAUTHORIZED);
+	}
+
+	@Test
+	void subscribe_shouldCloseUnauthorized_whenTokenIsRejected() throws Exception {
+		when(jwtDecoder.decode("bad")).thenThrow(new BadJwtException("expired"));
+		Client client = connect();
+
+		handler.handleTextMessage(client.session, subscribeMessage("bad", LIST));
+
+		assertThat(client.closed).isEqualTo(LiveListHandler.UNAUTHORIZED);
+	}
+
+	@Test
+	void subscribe_shouldCloseUnauthorized_whenTokenLacksUserRole() throws Exception {
+		when(jwtDecoder.decode("no-role")).thenReturn(jwt(ALICE, List.of("admin"), null));
+		Client client = connect();
+
+		handler.handleTextMessage(client.session, subscribeMessage("no-role", LIST));
+
+		assertThat(client.closed).isEqualTo(LiveListHandler.UNAUTHORIZED);
+	}
+
+	@Test
+	void subscribe_shouldCloseNoAccess_whenUserMayNotReadTheList() throws Exception {
+		when(jwtDecoder.decode("token")).thenReturn(jwt(ALICE, List.of("user"), null));
+		when(listService.householdOfList(ALICE, LIST)).thenThrow(new NotFoundException("List not found"));
+		Client client = connect();
+
+		handler.handleTextMessage(client.session, subscribeMessage("token", LIST));
+
+		assertThat(client.closed).isEqualTo(LiveListHandler.NO_ACCESS);
+		assertThat(client.sent).isEmpty();
+	}
+
+	@Test
+	void subscribe_shouldBeIgnored_forUnknownSession() throws Exception {
+		Client stranger = new Client("stranger");
+
+		handler.handleTextMessage(stranger.session, subscribeMessage("token", LIST));
+
+		assertThat(stranger.sent).isEmpty();
+		assertThat(stranger.closed).isNull();
+	}
+
+	// --- fan-out
+
+	static Stream<Arguments> events() {
+		UUID itemId = UUID.randomUUID();
+		Instant at = Instant.parse("2026-01-01T00:00:00Z");
+		ItemView item = new ItemView(itemId, LIST, "Milk", null, null, false, ALICE, "Alice", null, 7, at, at);
+		return Stream.of(
+				Arguments.of(new ItemSaved(LIST, item), Map.of("type", "item.saved")),
+				Arguments.of(new ItemDeleted(LIST, itemId), Map.of("type", "item.deleted", "itemId", itemId.toString())),
+				Arguments.of(new ItemsCleared(LIST), Map.of("type", "items.cleared")),
+				Arguments.of(new ListRenamed(LIST, "Weekly"), Map.of("type", "list.renamed", "name", "Weekly")),
+				Arguments.of(new ListDeleted(LIST), Map.of("type", "list.deleted")));
+	}
+
+	@ParameterizedTest
+	@MethodSource("events")
+	@SuppressWarnings("unchecked")
+	void onListEvent_shouldPushEachEventTypeToSubscribers(ListEvent event, Map<String, Object> expected)
+			throws Exception {
+		Client alice = subscribed(ALICE, LIST);
+
+		handler.onListEvent(event);
+
+		Map<String, Object> pushed = json.readValue(alice.texts().getLast(), Map.class);
+		assertThat(pushed).containsAllEntriesOf(expected);
+		if (event instanceof ItemSaved) {
+			assertThat(pushed.get("item")).asInstanceOf(MAP).containsEntry("name", "Milk").containsEntry("version", 7);
 		}
 	}
 
 	@Test
-	void membersSeeEachOthersChangesAsTheyHappen() throws Exception {
-		Probe bobsScreen = subscribe(bob, listId);
-		String itemId = UUID.randomUUID().toString();
+	void onListEvent_shouldSkipOtherListsAndUnsubscribedConnections() throws Exception {
+		Client otherList = subscribed(ALICE, UUID.randomUUID());
+		Client unsubscribed = connect();
 
-		saveItem(alice, itemId, "{\"name\":\"Milk\",\"quantity\":\"2\"}");
-		String added = bobsScreen.next();
-		assertThat((String) JsonPath.read(added, "$.type")).isEqualTo("item.saved");
-		assertThat((String) JsonPath.read(added, "$.item.name")).isEqualTo("Milk");
-		assertThat((String) JsonPath.read(added, "$.item.addedByName")).isEqualTo("Alice");
+		handler.onListEvent(new ListDeleted(LIST));
 
-		saveItem(alice, itemId, "{\"name\":\"Milk\",\"quantity\":\"2\",\"done\":true}");
-		assertThat((Boolean) JsonPath.read(bobsScreen.next(), "$.item.done")).isTrue();
-
-		mvc.perform(post("/api/lists/" + listId + "/items/clear-done").with(alice.token())).andExpect(status().isOk());
-		assertThat((String) JsonPath.read(bobsScreen.next(), "$.type")).isEqualTo("items.cleared");
-
-		String bread = UUID.randomUUID().toString();
-		saveItem(alice, bread, "{\"name\":\"Bread\"}");
-		bobsScreen.next();
-		mvc.perform(delete("/api/lists/" + listId + "/items/" + bread).with(alice.token()))
-				.andExpect(status().isNoContent());
-		String deleted = bobsScreen.next();
-		assertThat((String) JsonPath.read(deleted, "$.type")).isEqualTo("item.deleted");
-		assertThat((String) JsonPath.read(deleted, "$.itemId")).isEqualTo(bread);
-
-		saveList(alice, listId, "Weekly shop");
-		String renamed = bobsScreen.next();
-		assertThat((String) JsonPath.read(renamed, "$.type")).isEqualTo("list.renamed");
-		assertThat((String) JsonPath.read(renamed, "$.name")).isEqualTo("Weekly shop");
-
-		mvc.perform(delete("/api/households/" + householdId + "/lists/" + listId).with(alice.token()))
-				.andExpect(status().isNoContent());
-		assertThat((String) JsonPath.read(bobsScreen.next(), "$.type")).isEqualTo("list.deleted");
+		assertThat(otherList.texts()).containsExactly(SUBSCRIBED);
+		assertThat(unsubscribed.sent).isEmpty();
 	}
 
 	@Test
-	void onlyWatchersOfTheChangedListAreNotified() throws Exception {
-		Probe bobsScreen = subscribe(bob, listId);
-		String otherList = createList("Hardware store");
+	void onListEvent_shouldCloseUnauthorized_whenTokenHasExpiredSinceSubscribing() throws Exception {
+		Client alice = connect();
+		when(jwtDecoder.decode("token")).thenReturn(jwt(ALICE, List.of("user"), Instant.now().plusMillis(50)));
+		when(listService.householdOfList(ALICE, LIST)).thenReturn(HOUSEHOLD);
+		handler.handleTextMessage(alice.session, subscribeMessage("token", LIST));
+		Thread.sleep(100);
 
-		saveItem(alice, otherList, UUID.randomUUID().toString(), "{\"name\":\"Screws\"}");
-		saveItem(alice, UUID.randomUUID().toString(), "{\"name\":\"Milk\"}");
+		handler.onListEvent(new ListDeleted(LIST));
 
-		// The first thing Bob hears about is Milk: the Screws change on the other list never reached him.
-		assertThat((String) JsonPath.read(bobsScreen.next(), "$.item.name")).isEqualTo("Milk");
+		assertThat(alice.closed).isEqualTo(LiveListHandler.UNAUTHORIZED);
+		assertThat(alice.texts()).containsExactly(SUBSCRIBED);
 	}
 
 	@Test
-	void failedWritesAreNotBroadcast() throws Exception {
-		Probe bobsScreen = subscribe(bob, listId);
+	void onListEvent_shouldDropConnection_whenSendingFails() throws Exception {
+		Client alice = subscribed(ALICE, LIST);
+		doThrow(new IOException("broken pipe")).when(alice.session).sendMessage(any());
 
-		mvc.perform(put("/api/lists/" + listId + "/items/" + UUID.randomUUID()).with(alice.token())
-				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"\"}"))
-				.andExpect(status().isBadRequest());
-		saveItem(alice, UUID.randomUUID().toString(), "{\"name\":\"Milk\"}");
+		handler.onListEvent(new ListDeleted(LIST));
 
-		assertThat((String) JsonPath.read(bobsScreen.next(), "$.item.name")).isEqualTo("Milk");
+		assertThat(alice.closed).isEqualTo(CloseStatus.SESSION_NOT_RELIABLE);
 	}
 
 	@Test
-	void rejectsBadMessagesBadTokensAndOutsiders() throws Exception {
-		Probe garbage = connect();
-		garbage.session.sendMessage(new TextMessage("not json"));
-		assertThat(garbage.closeStatus().getCode()).isEqualTo(4000);
+	void afterConnectionClosed_shouldStopDelivery() throws Exception {
+		Client alice = subscribed(ALICE, LIST);
 
-		Probe forged = connect();
-		forged.session.sendMessage(subscribeMessage("forged-token", listId));
-		assertThat(forged.closeStatus().getCode()).isEqualTo(4001);
+		handler.afterConnectionClosed(alice.session, CloseStatus.NORMAL);
+		handler.onListEvent(new ListDeleted(LIST));
 
-		Probe snooper = connect();
-		snooper.session.sendMessage(subscribeMessage(FakeTokens.tokenFor(outsider), listId));
-		assertThat(snooper.closeStatus().getCode()).isEqualTo(4004);
+		assertThat(alice.texts()).containsExactly(SUBSCRIBED);
+	}
+
+	// --- membership and keep-alive
+
+	@Test
+	void onMembershipEnded_shouldCloseOnlyThatUsersSocketsInThatHousehold() throws Exception {
+		Client alice = subscribed(ALICE, LIST);
+		Client bob = subscribed(BOB, LIST);
+		Client unsubscribed = connect();
+
+		handler.onMembershipEnded(new MembershipEnded(HOUSEHOLD, BOB));
+		handler.onMembershipEnded(new MembershipEnded(UUID.randomUUID(), ALICE));
+
+		assertThat(bob.closed).isEqualTo(LiveListHandler.NO_ACCESS);
+		assertThat(alice.closed).isNull();
+		assertThat(unsubscribed.closed).isNull();
 	}
 
 	@Test
-	void removedMembersAreDisconnected() throws Exception {
-		Probe bobsScreen = subscribe(bob, listId);
+	void onMembershipEnded_shouldForgetConnectionEvenWhenCloseFails() throws Exception {
+		Client bob = subscribed(BOB, LIST);
+		doThrow(new IOException("already gone")).when(bob.session).close(any());
 
-		mvc.perform(delete("/api/households/" + householdId + "/members/" + bob.id()).with(alice.token()))
-				.andExpect(status().isNoContent());
+		handler.onMembershipEnded(new MembershipEnded(HOUSEHOLD, BOB));
+		handler.onListEvent(new ListDeleted(LIST));
 
-		assertThat(bobsScreen.closeStatus().getCode()).isEqualTo(4004);
+		assertThat(bob.texts()).containsExactly(SUBSCRIBED);
 	}
 
 	@Test
-	void refusesHandshakesFromOtherOrigins() {
-		WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
-		headers.setOrigin("https://evil.example");
+	void keepAlive_shouldPingSubscribedAndRecentConnections() throws Exception {
+		Client alice = subscribed(ALICE, LIST);
+		Client fresh = connect();
 
-		assertThatThrownBy(() -> client.execute(new Probe(), headers, liveUri()).get(5, TimeUnit.SECONDS))
-				.hasMessageContaining("403");
+		handler.keepAlive();
+
+		assertThat(alice.sent).last().isInstanceOf(PingMessage.class);
+		assertThat(fresh.sent).singleElement().isInstanceOf(PingMessage.class);
 	}
 
-	private Probe subscribe(TestUser user, String listId) throws Exception {
-		Probe probe = connect();
-		probe.session.sendMessage(subscribeMessage(FakeTokens.tokenFor(user), listId));
-		assertThat((String) JsonPath.read(probe.next(), "$.type")).isEqualTo("subscribed");
-		return probe;
+	private Client connect() {
+		Client client = new Client(UUID.randomUUID().toString());
+		handler.afterConnectionEstablished(client.session);
+		return client;
 	}
 
-	private Probe connect() throws Exception {
-		Probe probe = new Probe();
-		probe.session = client.execute(probe, new WebSocketHttpHeaders(), liveUri()).get(5, TimeUnit.SECONDS);
-		sessions.add(probe.session);
-		return probe;
+	private Client subscribed(UUID userId, UUID listId) throws Exception {
+		Client client = connect();
+		subscribe(client, userId, listId);
+		return client;
 	}
 
-	private URI liveUri() {
-		return URI.create("ws://localhost:" + port + "/api/live");
+	private void subscribe(Client client, UUID userId, UUID listId) throws Exception {
+		String token = "token-" + userId;
+		lenient().when(jwtDecoder.decode(token)).thenReturn(jwt(userId, List.of("user"), null));
+		lenient().when(listService.householdOfList(userId, listId)).thenReturn(HOUSEHOLD);
+		handler.handleTextMessage(client.session, subscribeMessage(token, listId));
 	}
 
-	private static TextMessage subscribeMessage(String token, String listId) {
+	private static TextMessage subscribeMessage(String token, UUID listId) {
 		return new TextMessage("{\"type\":\"subscribe\",\"token\":\"" + token + "\",\"listId\":\"" + listId + "\"}");
 	}
 
-	private String createList(String name) throws Exception {
-		String id = UUID.randomUUID().toString();
-		saveList(alice, id, name);
-		return id;
+	private static Jwt jwt(UUID userId, List<String> roles, Instant expiresAt) {
+		Jwt.Builder builder = Jwt.withTokenValue("t").header("alg", "none").subject(userId.toString())
+				.claim("realm_access", Map.of("roles", roles));
+		if (expiresAt != null) {
+			builder.expiresAt(expiresAt);
+		}
+		return builder.build();
 	}
 
-	private void saveList(TestUser user, String id, String name) throws Exception {
-		mvc.perform(put("/api/households/" + householdId + "/lists/" + id).with(user.token())
-				.contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"" + name + "\"}"))
-				.andExpect(status().isOk());
-	}
+	/** A mocked socket that records what the handler sends and how it closes it. */
+	static final class Client {
 
-	private void saveItem(TestUser user, String itemId, String json) throws Exception {
-		saveItem(user, listId, itemId, json);
-	}
+		final WebSocketSession session = mock(WebSocketSession.class);
 
-	private void saveItem(TestUser user, String listId, String itemId, String json) throws Exception {
-		mvc.perform(put("/api/lists/" + listId + "/items/" + itemId).with(user.token())
-				.contentType(MediaType.APPLICATION_JSON).content(json))
-				.andExpect(status().isOk());
-	}
+		final List<WebSocketMessage<?>> sent = new ArrayList<>();
 
-	/** Collects what one connected client receives. */
-	static class Probe extends TextWebSocketHandler {
+		CloseStatus closed;
 
-		final BlockingQueue<String> messages = new LinkedBlockingQueue<>();
-
-		final CompletableFuture<CloseStatus> closed = new CompletableFuture<>();
-
-		WebSocketSession session;
-
-		@Override
-		protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-			messages.add(message.getPayload());
+		Client(String id) {
+			lenient().when(session.getId()).thenReturn(id);
+			lenient().when(session.isOpen()).thenReturn(true);
+			try {
+				lenient().doAnswer(call -> sent.add(call.getArgument(0))).when(session).sendMessage(any());
+				lenient().doAnswer(call -> closed = call.getArgument(0)).when(session).close(any());
+			}
+			catch (IOException ex) {
+				throw new IllegalStateException(ex);
+			}
 		}
 
-		@Override
-		public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
-			closed.complete(status);
-		}
-
-		String next() throws InterruptedException {
-			String message = messages.poll(5, TimeUnit.SECONDS);
-			assertThat(message).as("message within 5s").isNotNull();
-			return message;
-		}
-
-		CloseStatus closeStatus() throws Exception {
-			return closed.get(5, TimeUnit.SECONDS);
-		}
-
-	}
-
-	/**
-	 * The WebSocket path decodes tokens itself (MockMvc's jwt() shortcut doesn't apply there), so swap in
-	 * a decoder that accepts {@code valid:<user id>} without needing Keycloak.
-	 */
-	@TestConfiguration(proxyBeanMethods = false)
-	static class FakeTokens {
-
-		static String tokenFor(TestUser user) {
-			return "valid:" + user.id();
-		}
-
-		@Bean
-		JwtDecoder fakeJwtDecoder() {
-			return token -> {
-				if (!token.startsWith("valid:")) {
-					throw new BadJwtException("Unrecognised test token");
-				}
-				Instant now = Instant.now();
-				return Jwt.withTokenValue(token)
-						.header("alg", "none")
-						.subject(token.substring("valid:".length()))
-						.claim("realm_access", Map.of("roles", List.of("user")))
-						.issuedAt(now)
-						.expiresAt(now.plusSeconds(300))
-						.build();
-			};
+		List<String> texts() {
+			return sent.stream().filter(TextMessage.class::isInstance).map(m -> ((TextMessage) m).getPayload())
+					.toList();
 		}
 
 	}

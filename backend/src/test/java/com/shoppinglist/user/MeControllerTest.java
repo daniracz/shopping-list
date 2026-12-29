@@ -1,61 +1,35 @@
 package com.shoppinglist.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.when;
 
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.test.web.servlet.MockMvc;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.oauth2.jwt.Jwt;
 
-import com.shoppinglist.TestcontainersConfiguration;
+import com.shoppinglist.user.MeController.MeResponse;
 
-@Import(TestcontainersConfiguration.class)
-@SpringBootTest
-@AutoConfigureMockMvc
+@ExtendWith(MockitoExtension.class)
 class MeControllerTest {
 
-	@Autowired
-	MockMvc mvc;
+	@Mock
+	CurrentUserService currentUserService;
 
-	@Autowired
-	AppUserRepository users;
-
-	@Test
-	void rejectsAnonymousRequests() throws Exception {
-		mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
-	}
+	@InjectMocks
+	MeController controller;
 
 	@Test
-	void rejectsTokenWithoutUserRole() throws Exception {
-		mvc.perform(get("/api/me").with(jwt())).andExpect(status().isForbidden());
-	}
+	void me_shouldReturnSyncedProfile() {
+		UUID id = UUID.randomUUID();
+		Jwt jwt = Jwt.withTokenValue("t").header("alg", "none").subject(id.toString()).build();
+		when(currentUserService.syncFromToken(jwt)).thenReturn(new AppUser(id, "Alice", "a@example.com"));
 
-	@Test
-	void createsLocalUserFromToken() throws Exception {
-		UUID sub = UUID.randomUUID();
-
-		mvc.perform(get("/api/me").with(jwt()
-				.jwt(j -> j.subject(sub.toString())
-						.claim("name", "Alice Test")
-						.claim("email", "alice@example.com")
-						.claim("realm_access", Map.of("roles", List.of("user"))))
-				.authorities(new SimpleGrantedAuthority("ROLE_user"))))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.id").value(sub.toString()))
-				.andExpect(jsonPath("$.displayName").value("Alice Test"));
-
-		assertThat(users.findById(sub)).isPresent();
+		assertThat(controller.me(jwt)).isEqualTo(new MeResponse(id, "Alice", "a@example.com"));
 	}
 
 }

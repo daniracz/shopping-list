@@ -22,13 +22,17 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      # Runs the tests (Testcontainers uses the runner's Docker) and builds the boot jar.
+      # Unit tests + their JaCoCo gate (line coverage >= 90%), then the boot jar. Does not run the service tests.
       - run: ./gradlew build
+      # Service tests against PostgreSQL in Testcontainers (the runner's Docker) + their own 90% coverage gate.
+      - run: ./gradlew serviceTest
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: backend-test-reports
-          path: backend/build/reports/tests/
+          path: |
+            backend/build/reports/tests/
+            backend/build/reports/jacoco/
 
   frontend:
     runs-on: ubuntu-latest

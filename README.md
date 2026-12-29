@@ -56,7 +56,8 @@ own page (password-reset emails need SMTP configured in the realm, which the dev
 ## Tests
 
 ```bash
-cd backend && ./gradlew test      # uses Testcontainers — Docker must be running
+cd backend && ./gradlew check       # unit tests + coverage gate (no Docker)
+cd backend && ./gradlew serviceTest # service tests against PostgreSQL (Testcontainers — Docker must be running)
 cd frontend && npm run build && npm run lint
 ```
 

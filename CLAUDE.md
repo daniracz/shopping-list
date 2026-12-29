@@ -17,9 +17,12 @@ infra/keycloak/add-backend-client.sh                 # update an existing realm 
 
 cd backend
 ./gradlew bootRun                                    # API on :8080
-./gradlew test                                       # all tests (Testcontainers — Docker must be running)
-./gradlew test --tests 'com.shoppinglist.list.ListControllerTest'
-./gradlew test --tests '*ListControllerTest.createsRenamesAndDeletesLists'
+./gradlew test                                       # unit tests (src/test): fast, no Docker (report: build/reports/jacoco/test/html)
+./gradlew check                                      # unit tests + their JaCoCo gate: lines >= 90%; never runs service tests
+./gradlew serviceTest                                # service tests (src/serviceTest) + their own 90% gate; only when invoked
+                                                     #   explicitly — Testcontainers, Docker must be running
+./gradlew test --tests 'com.shoppinglist.list.ListServiceTest'
+./gradlew serviceTest --tests '*ListControllerIntegrationTest.createsRenamesAndDeletesLists'
 
 cd frontend
 npm run dev                                          # Vite on :5173 (strictPort)
@@ -114,11 +117,22 @@ Connections are held in memory — this only works with a single backend instanc
   `src/App.css` and `src/assets/*` are unused Vite leftovers.
 
 ### Tests
-- Backend tests are `@SpringBootTest` + MockMvc against a real Postgres (`TestcontainersConfiguration`).
-  `TestUser` creates a random-id user per test; `user.token()` injects a JWT via MockMvc's `jwt()`.
+- Two independent layers, each its own Gradle source set, task and 90% line-coverage gate; follow
+  `.claude/skills/mandatory-testing-standards`. `test`/`check`/`build` never run the service tests; CI runs both.
+  - `src/test` (`./gradlew test`, gated by `check`): unit tests named `*Test` — JUnit 5 +
+    `@ExtendWith(MockitoExtension.class)` + AssertJ, no Spring context, no database (services, controllers called
+    directly, `LiveListHandler` with mocked sockets, entities, Keycloak clients). The gate leaves out wiring-only
+    `BackendApplication`, `SecurityConfig` and `WebSocketConfig`.
+  - `src/serviceTest` (`./gradlew serviceTest`): everything that needs PostgreSQL, named `*IntegrationTest`. Each class
+    `extends TestcontainersBase` (singleton `postgres:17-alpine` container + `@DynamicPropertySource`, Flyway migrates
+    it): service tests (`@SpringBootTest`, real services, not `@Transactional`, so rows are committed and read back with
+    `JdbcTemplate`), repository tests (`@DataJpaTest` + `@AutoConfigureTestDatabase(replace = NONE)`, rolled back) and
+    the MockMvc/WebSocket controller tests. The gate leaves out the Keycloak HTTP clients (mocked here). The database is
+    shared across classes: use fresh random ids per test.
+- `TestUser` (serviceTest) creates a random-id user per test; `user.token()` injects a JWT via MockMvc's `jwt()`.
 - Auth tests: `KeycloakTokenClientTest` and `KeycloakAdminClientTest` fake Keycloak with `MockRestServiceServer`
-  (real Keycloak error bodies); `AuthControllerTest` mocks both clients with `@MockitoBean`.
-- WebSocket tests (`live/LiveListHandlerTest`) run on a random port and replace the `JwtDecoder` with a fake
+  (real Keycloak error bodies); `AuthControllerIntegrationTest` mocks both clients with `@MockitoBean`.
+- WebSocket integration tests (`live/LiveListHandlerIntegrationTest`) run on a random port and replace the `JwtDecoder` with a fake
   that accepts tokens of the form `valid:<user id>`, since MockMvc's `jwt()` doesn't apply to sockets.
 
 ## Feature tracking
