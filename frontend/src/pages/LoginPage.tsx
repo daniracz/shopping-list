@@ -3,10 +3,11 @@ import { useLocation } from 'react-router'
 import { AuthError, signIn } from '../auth/session.ts'
 import { BrandMark, Icon } from '../components/Icon.tsx'
 import { ErrorBanner } from '../components/States.tsx'
+import { config } from '../config.ts'
 import RegisterPage from './RegisterPage.tsx'
 
-const KEYCLOAK = import.meta.env.VITE_OIDC_AUTHORITY
-const WEB_CLIENT = import.meta.env.VITE_OIDC_CLIENT_ID
+const KEYCLOAK = config.oidcAuthority
+const WEB_CLIENT = config.oidcClientId
 
 /** Rendered in place of any page while signed out, so after signing in you're already where you were headed. */
 export default function LoginPage() {

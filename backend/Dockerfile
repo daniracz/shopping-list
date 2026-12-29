@@ -5,8 +5,9 @@ COPY gradlew settings.gradle build.gradle ./
 COPY gradle gradle
 RUN ./gradlew --no-daemon dependencies > /dev/null
 COPY src src
-# Tests run in CI; the image build only packages.
-RUN ./gradlew --no-daemon bootJar
+# Tests run in CI; the image build only packages. APP_VERSION is set by the Images workflow.
+ARG APP_VERSION
+RUN ./gradlew --no-daemon bootJar ${APP_VERSION:+-PappVersion=$APP_VERSION}
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app

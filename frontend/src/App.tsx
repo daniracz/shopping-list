@@ -36,6 +36,7 @@ export default function App() {
               {user.email && <span className="muted">{user.email}</span>}
             </>
           }
+          footer={`Version ${import.meta.env.VITE_APP_VERSION}`}
           items={[
             {
               label: 'Sign out',

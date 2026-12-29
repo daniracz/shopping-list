@@ -1,11 +1,14 @@
 name: Images
 
-# Builds the backend and frontend images for the head of the chosen branch and pushes them to GHCR as
-# ghcr.io/<owner>/shopping-list-{backend,frontend}:sha-<short commit>. Manual; waits for CI if it is still
-# running for that commit, and refuses to run unless CI passed.
+# Gives the head commit of the chosen branch an application version and builds the backend and frontend images
+# for it, pushed to GHCR as ghcr.io/<owner>/shopping-list-{backend,frontend}:<version> and :sha-<short commit>.
+# The version is <major.minor from VERSION>.<update>; the update number is one more than the highest
+# v<major.minor>.* git tag, and the commit is tagged v<version> (.github/scripts/next-version.sh). Running Images
+# again for a commit that already has a version reuses it.
+# Manual; waits for CI if it is still running for that commit, and refuses to run unless CI passed.
 #
-# Repository variables: VITE_API_URL, VITE_OIDC_AUTHORITY, VITE_OIDC_CLIENT_ID (baked into the frontend bundle).
-# Until they are set, only the frontend image fails; the backend image is still pushed.
+# The images hold no environment settings (the frontend reads its URLs at runtime from /config.js), so one
+# build is deployed to every environment. Needs no variables or secrets.
 
 on:
   workflow_dispatch:
@@ -13,51 +16,56 @@ on:
 permissions:
   contents: read
   actions: read
-  packages: write
 
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 65
-    outputs:
-      registry: ${{ steps.vars.outputs.registry }}
-      tag: ${{ steps.vars.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
       - name: Require a successful CI run for this commit (waits while CI is running)
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/wait-for-run.sh ci.yml "$GITHUB_SHA"
+
+  version:
+    needs: check
+    runs-on: ubuntu-latest
+    # One at a time, so two runs can't hand out the same update number.
+    concurrency:
+      group: images-version
+    permissions:
+      contents: write # push the v<version> tag
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      registry: ${{ steps.vars.outputs.registry }}
+      sha_tag: ${{ steps.vars.outputs.sha_tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # all tags, to find the highest update number
+      - id: version
+        run: .github/scripts/next-version.sh
       - id: vars
         run: |
           echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
-          echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "sha_tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
   push:
-    needs: check
+    needs: version
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
         app: [backend, frontend]
     env:
-      IMAGE: ${{ needs.check.outputs.registry }}/shopping-list-${{ matrix.app }}:${{ needs.check.outputs.tag }}
+      IMAGE: ${{ needs.version.outputs.registry }}/shopping-list-${{ matrix.app }}
+      VERSION: ${{ needs.version.outputs.version }}
+      SHA_TAG: ${{ needs.version.outputs.sha_tag }}
     steps:
-      - name: Require the frontend build variables
-        if: matrix.app == 'frontend'
-        env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
-          VITE_OIDC_AUTHORITY: ${{ vars.VITE_OIDC_AUTHORITY }}
-          VITE_OIDC_CLIENT_ID: ${{ vars.VITE_OIDC_CLIENT_ID }}
-        run: |
-          missing=()
-          for name in VITE_API_URL VITE_OIDC_AUTHORITY VITE_OIDC_CLIENT_ID; do
-            [ -n "${!name}" ] || missing+=("$name")
-          done
-          if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::Set the repository variables ${missing[*]} (Settings → Secrets and variables → Actions → Variables); they are baked into the frontend image. See deploy/README.md"
-            exit 1
-          fi
       - uses: actions/checkout@v5
       - uses: docker/login-action@v3
         with:
@@ -69,12 +77,15 @@ jobs:
         with:
           context: ${{ matrix.app }}
           push: true
-          tags: ${{ env.IMAGE }}
-          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          tags: |
+            ${{ env.IMAGE }}:${{ env.VERSION }}
+            ${{ env.IMAGE }}:${{ env.SHA_TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.VERSION }}
+            org.opencontainers.image.revision=${{ github.sha }}
           build-args: |
-            VITE_API_URL=${{ vars.VITE_API_URL }}
-            VITE_OIDC_AUTHORITY=${{ vars.VITE_OIDC_AUTHORITY }}
-            VITE_OIDC_CLIENT_ID=${{ vars.VITE_OIDC_CLIENT_ID }}
+            APP_VERSION=${{ env.VERSION }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
-      - run: echo "Pushed \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+      - run: echo "Pushed \`$IMAGE:$VERSION\` (also \`:$SHA_TAG\`)" >> "$GITHUB_STEP_SUMMARY"

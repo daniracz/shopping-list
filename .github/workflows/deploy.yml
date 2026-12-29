@@ -1,17 +1,25 @@
 name: Deploy
 
-# Deploys the images of one commit to Kubernetes with deploy/deploy.sh. Manual; waits for Images if it is still
-# running for that commit, and refuses to run unless Images succeeded. Deploys the head of the chosen branch, or an older commit
-# (full SHA) for a rollback.
+# Deploys one application version to Kubernetes with deploy/deploy.sh, using the images tagged <version>.
+# Manual; waits for Images if it is still running for that commit, and refuses to run unless Images succeeded.
+# Deploys the head of the chosen branch, or a given version or commit (e.g. for a rollback), to the chosen
+# GitHub environment. The same images go to every environment; its settings come from that environment.
 #
-# Repository variable: APP_HOST (public host name of the app).
-# Environment secret (production): KUBECONFIG (contents of a kubeconfig for the target cluster).
+# Per environment (Settings → Environments → <name>), see deploy/README.md:
+#   variables APP_HOST, OIDC_AUTHORITY (required), API_URL, OIDC_CLIENT_ID, NAMESPACE (optional)
+#   secret    KUBECONFIG (contents of a kubeconfig for the target cluster)
+# A variable set on the repository instead applies to every environment that doesn't set its own.
 
 on:
   workflow_dispatch:
     inputs:
-      commit:
-        description: Full commit SHA to deploy (empty = head of the chosen branch)
+      environment:
+        description: Environment to deploy to
+        type: environment
+        required: true
+        default: production
+      version:
+        description: Version (e.g. 1.0.12) or full commit SHA to deploy (empty = head of the chosen branch)
         required: false
 
 permissions:
@@ -19,31 +27,57 @@ permissions:
   actions: read
 
 concurrency:
-  group: deploy-production
+  group: deploy-${{ inputs.environment }}
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 80
-    environment: production
+    environment: ${{ inputs.environment }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 0 # all tags, to resolve versions
       - name: Require the deploy settings
         env:
+          ENVIRONMENT: ${{ inputs.environment }}
           APP_HOST: ${{ vars.APP_HOST }}
+          OIDC_AUTHORITY: ${{ vars.OIDC_AUTHORITY }}
           KUBECONFIG_CONTENT: ${{ secrets.KUBECONFIG }}
         run: |
-          [ -n "$APP_HOST" ] || { echo "::error::Set the repository variable APP_HOST (see deploy/README.md)"; exit 1; }
-          [ -n "$KUBECONFIG_CONTENT" ] || { echo "::error::Set the secret KUBECONFIG on the production environment (see deploy/README.md)"; exit 1; }
-      - name: Require a successful Images run for this commit (waits while Images is running)
+          missing=()
+          for name in APP_HOST OIDC_AUTHORITY; do
+            [ -n "${!name}" ] || missing+=("variable $name")
+          done
+          [ -n "$KUBECONFIG_CONTENT" ] || missing+=("secret KUBECONFIG")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Environment $ENVIRONMENT is missing: ${missing[*]} (Settings → Environments → $ENVIRONMENT; see deploy/README.md)"
+            exit 1
+          fi
+      - name: Resolve the version and require a successful Images run for it (waits while Images is running)
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ inputs.version }}
         run: |
-          sha=$(git rev-parse HEAD)
+          if [ -z "$INPUT" ]; then
+            sha=$GITHUB_SHA
+          elif [[ $INPUT =~ ^[0-9a-f]{40}$ ]]; then
+            sha=$INPUT
+          elif ! sha=$(git rev-parse -q --verify "refs/tags/v$INPUT^{commit}"); then
+            echo "::error::There is no version $INPUT (no git tag v$INPUT)"
+            exit 1
+          fi
           .github/scripts/wait-for-run.sh images.yml "$sha"
-          echo "TAG=sha-${sha::7}" >> "$GITHUB_ENV"
+          # Images tags the commit, possibly after this checkout.
+          git fetch --quiet --force --tags origin
+          tag=$(git tag --points-at "$sha" | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)
+          if [ -z "$tag" ]; then
+            echo "::error::Commit $sha has no version tag; run Images for it again"
+            exit 1
+          fi
+          # Deploy with that commit's manifests.
+          git checkout --quiet "$sha"
+          echo "VERSION=${tag#v}" >> "$GITHUB_ENV"
           echo "REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_ENV"
       - name: Write kubeconfig
         env:
@@ -52,9 +86,14 @@ jobs:
           install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
           printf '%s' "$KUBECONFIG_CONTENT" > "$RUNNER_TEMP/kubeconfig"
           echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
-      - run: deploy/deploy.sh "$TAG"
+      - run: deploy/deploy.sh "$VERSION"
         env:
           APP_HOST: ${{ vars.APP_HOST }}
-      - run: echo "Deployed \`$TAG\` to https://$APP_HOST" >> "$GITHUB_STEP_SUMMARY"
+          OIDC_AUTHORITY: ${{ vars.OIDC_AUTHORITY }}
+          API_URL: ${{ vars.API_URL }}
+          OIDC_CLIENT_ID: ${{ vars.OIDC_CLIENT_ID }}
+          NAMESPACE: ${{ vars.NAMESPACE }}
+      - run: echo "Deployed \`$VERSION\` to $ENVIRONMENT (https://$APP_HOST)" >> "$GITHUB_STEP_SUMMARY"
         env:
+          ENVIRONMENT: ${{ inputs.environment }}
           APP_HOST: ${{ vars.APP_HOST }}

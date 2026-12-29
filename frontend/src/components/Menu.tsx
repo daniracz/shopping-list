@@ -16,11 +16,13 @@ interface MenuProps {
   triggerClassName?: string
   /** Optional non-interactive content above the items, e.g. who is signed in. */
   header?: ReactNode
+  /** Optional non-interactive content below the items, e.g. the app version. */
+  footer?: ReactNode
   items: MenuItem[]
 }
 
 /** Disclosure-style popover menu: closes on outside press, Escape, or after picking an item. */
-export function Menu({ label, trigger, triggerClassName = 'icon-button', header, items }: MenuProps) {
+export function Menu({ label, trigger, triggerClassName = 'icon-button', header, footer, items }: MenuProps) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -74,6 +76,7 @@ export function Menu({ label, trigger, triggerClassName = 'icon-button', header,
               {item.label}
             </button>
           ))}
+          {footer && <div className="menu-footer">{footer}</div>}
         </div>
       )}
     </div>
