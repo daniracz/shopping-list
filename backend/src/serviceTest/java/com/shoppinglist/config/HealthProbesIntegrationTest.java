@@ -9,16 +9,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
-import com.shoppinglist.TestcontainersConfiguration;
+import com.shoppinglist.TestcontainersBase;
 
 /** The Kubernetes probes in deploy/k8s/backend.yaml call these without a token; /actuator/info shows the version. */
-@Import(TestcontainersConfiguration.class)
 @SpringBootTest
 @AutoConfigureMockMvc
-class HealthProbesTest {
+class HealthProbesIntegrationTest extends TestcontainersBase {
 
 	@Autowired
 	MockMvc mvc;
