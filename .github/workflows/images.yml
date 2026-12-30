@@ -5,7 +5,8 @@ name: Images
 # The version is <major.minor from VERSION>.<update>; the update number is one more than the highest
 # v<major.minor>.* git tag, and the commit is tagged v<version> (.github/scripts/next-version.sh). Running Images
 # again for a commit that already has a version reuses it.
-# Manual; waits for CI if it is still running for that commit, and refuses to run unless CI passed.
+# Manual; refuses to run unless both CI and Service tests passed for that commit, waiting while either is still
+# running. Service tests only run on main (after CI), so in practice only commits on main can get images.
 #
 # The images hold no environment settings (the frontend reads its URLs at runtime from /config.js), so one
 # build is deployed to every environment. Needs no variables or secrets.
@@ -20,13 +21,19 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    timeout-minutes: 130
     steps:
       - uses: actions/checkout@v5
       - name: Require a successful CI run for this commit (waits while CI is running)
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/wait-for-run.sh ci.yml "$GITHUB_SHA"
+      # Starts only once CI has finished, so allow it a few minutes to appear.
+      - name: Require a successful Service tests run for this commit (waits while it is running)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT_FOR_START: 300
+        run: .github/scripts/wait-for-run.sh service-tests.yml "$GITHUB_SHA"
 
   version:
     needs: check

@@ -412,7 +412,8 @@ Do not consider a database-related bug adequately tested using mocks alone.
 
 The backend has two independent test source sets, each with its own Gradle task and coverage gate
 (see `backend/build.gradle`). `test`, `check` and `build` never run the service tests; `serviceTest` only runs
-when invoked explicitly (CI runs it as its own step).
+when invoked explicitly. In GitHub Actions, CI runs `build`; `service-tests.yml` runs `serviceTest` after CI
+passes on `main`, and Images requires both.
 
 ```text
 backend/src/

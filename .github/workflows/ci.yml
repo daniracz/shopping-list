@@ -22,10 +22,9 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      # Unit tests + their JaCoCo gate (line coverage >= 90%), then the boot jar. Does not run the service tests.
+      # Unit tests + their JaCoCo gate (line coverage >= 90%), then the boot jar. The service tests run in
+      # service-tests.yml, after this workflow passes on main.
       - run: ./gradlew build
-      # Service tests against PostgreSQL in Testcontainers (the runner's Docker) + their own 90% coverage gate.
-      - run: ./gradlew serviceTest
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

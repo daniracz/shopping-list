@@ -1,0 +1,52 @@
+name: Service tests
+
+# Runs the backend service tests (./gradlew serviceTest: PostgreSQL in Testcontainers, plus their own 90% coverage
+# gate) for a commit on main, but only after CI has passed for that commit. Pull requests and other branches get
+# CI only. Images requires both CI and this workflow to have passed for the commit it builds.
+#
+# Triggered by CI finishing (workflow_run), so it never runs for a commit whose CI failed. GitHub only reads this
+# trigger from the copy of the file on the default branch.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+# The run's own commit is the head of main when it was triggered, which can be a later push than the one CI
+# tested; the title names the commit actually tested, and wait-for-run.sh matches on it.
+run-name: Service tests for ${{ github.event.workflow_run.head_sha }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: service-tests-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # Testcontainers uses the runner's Docker.
+      - run: ./gradlew serviceTest
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-service-test-reports
+          path: |
+            backend/build/reports/tests/serviceTest/
+            backend/build/reports/jacoco/jacocoServiceTestReport/
