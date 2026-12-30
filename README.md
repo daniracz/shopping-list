@@ -79,8 +79,8 @@ See [docs/FEATURES.md](docs/FEATURES.md) for what's done, in progress and planne
   through the Keycloak Admin REST API, authenticating as the service account of `shopping-list-backend` (which
   holds only `realm-management`'s `manage-users`), then signs them in as above. New users get the realm's default
   roles, which include `user`. Keycloak's own registration page is turned off, so this is the only way in.
-- **Delivery** — CI runs the backend tests and frontend lint/build on every push; after CI passes on `main`
-  the manual Images workflow gives the commit a version and pushes images tagged with it (and `sha-<commit>`) to
+- **Delivery** — CI runs the backend unit tests and frontend lint/build on every push; after CI passes on `main`
+  the Service tests workflow runs the backend tests against PostgreSQL, and once both have passed the manual Images workflow gives the commit a version and pushes images tagged with it (and `sha-<commit>`) to
   GHCR, and the manual Deploy workflow runs `deploy/deploy.sh <version>` (kustomize + `kubectl apply`). Each manual step waits while the previous one is still running
   for the same commit and refuses to run unless it succeeded. One ingress host serves `/api` from the backend and
   everything else from an nginx frontend image. The images hold no environment settings: one build goes to

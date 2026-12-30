@@ -32,9 +32,12 @@ npm run lint                                         # oxlint
 
 The frontend has no unit tests; `npm run build && npm run lint` is the check.
 
-CI/CD: `.github/workflows/` — `ci.yml` tests + builds on push; `images.yml` (manual) pushes images to GHCR;
+CI/CD: `.github/workflows/` — `ci.yml` unit tests + builds on push/PR; `service-tests.yml` runs `serviceTest` automatically
+(`workflow_run`) after CI passes for a push to `main`; `images.yml` (manual, requires CI and Service tests) pushes images to GHCR;
 `deploy.yml` (manual) deploys to a chosen GitHub environment's Kubernetes via `deploy/deploy.sh`. Each manual step runs `.github/scripts/wait-for-run.sh`
-(`gh run list --commit`): it waits while the previous workflow is running for the same commit, then requires success. Setup, variables and secrets: `deploy/README.md`.
+(`gh run list`, matching the commit or a run title containing it — Service tests runs are titled
+`Service tests for <sha>` because `workflow_run` runs on main's head): it waits while the previous workflow is running
+(or, with `WAIT_FOR_START`, not yet started) for the same commit, then requires success. Setup, variables and secrets: `deploy/README.md`.
 Versioning: frontend and backend share `major.minor.update`; `VERSION` (repo root) holds major.minor, and Images
 (`.github/scripts/next-version.sh`) assigns the update number from the `v*` git tags and tags the commit. It reaches
 the builds as `-PappVersion` (backend, `/actuator/info`) and `VITE_APP_VERSION` (frontend, account menu); other
@@ -118,7 +121,8 @@ Connections are held in memory — this only works with a single backend instanc
 
 ### Tests
 - Two independent layers, each its own Gradle source set, task and 90% line-coverage gate; follow
-  `.claude/skills/mandatory-testing-standards`. `test`/`check`/`build` never run the service tests; CI runs both.
+  `.claude/skills/mandatory-testing-standards`. `test`/`check`/`build` never run the service tests; CI runs `build`, and `service-tests.yml` runs
+  `serviceTest` on `main` once CI has passed.
   - `src/test` (`./gradlew test`, gated by `check`): unit tests named `*Test` — JUnit 5 +
     `@ExtendWith(MockitoExtension.class)` + AssertJ, no Spring context, no database (services, controllers called
     directly, `LiveListHandler` with mocked sockets, entities, Keycloak clients). The gate leaves out wiring-only

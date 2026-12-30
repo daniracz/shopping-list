@@ -1,17 +1,22 @@
 # CI/CD and deployment
 
-Three GitHub Actions workflows in `.github/workflows/`:
+Four GitHub Actions workflows in `.github/workflows/`:
 
-| Workflow      | Runs                                  | Does                                                                          |
-|---------------|---------------------------------------|-------------------------------------------------------------------------------|
-| `ci.yml`      | every push to `main` and pull request | backend `./gradlew build` (tests + jar), frontend `npm ci`, lint, build       |
-| `images.yml`  | by hand, after CI passed              | gives the commit a version, pushes both images to GHCR as `<version>` and `sha-<short commit>` |
-| `deploy.yml`  | by hand, after Images passed          | runs `deploy/deploy.sh <version>` against the `KUBECONFIG` cluster            |
+| Workflow            | Runs                                            | Does                                                                    |
+|---------------------|-------------------------------------------------|-------------------------------------------------------------------------|
+| `ci.yml`            | every push to `main` and pull request           | backend `./gradlew build` (unit tests + coverage gate + jar), frontend `npm ci`, lint, build |
+| `service-tests.yml` | automatically, after CI passed for a push to `main` | backend `./gradlew serviceTest` (PostgreSQL in Testcontainers + coverage gate) |
+| `images.yml`        | by hand, after CI and Service tests passed      | gives the commit a version, pushes both images to GHCR as `<version>` and `sha-<short commit>` |
+| `deploy.yml`        | by hand, after Images passed                    | runs `deploy/deploy.sh <version>` against the `KUBECONFIG` cluster      |
 
-The chain is CI → Images → Deploy, one commit at a time: "Run workflow" on a branch uses its head commit,
-and Images/Deploy check that the previous workflow succeeded for exactly that commit before doing anything
-(`.github/scripts/wait-for-run.sh`). You can start them right after a push: if the previous workflow is still
-running for that commit they wait for it (up to an hour), and fail only if it failed or never ran.
+The chain is CI → Service tests → Images → Deploy, one commit at a time. Service tests start by themselves
+(`workflow_run`) when CI succeeds for a push to `main`; they never run for pull requests or other branches, so
+only commits on `main` can get images. "Run workflow" on a branch uses its head commit, and Images/Deploy check
+that the previous workflows succeeded for exactly that commit before doing anything
+(`.github/scripts/wait-for-run.sh`; Images requires both CI and Service tests). You can start them right after a
+push: if a previous workflow is still running (or Service tests have not started yet) for that commit they wait
+for it (up to an hour each), and fail only if it failed or never ran. Service tests runs are titled
+`Service tests for <commit>`, the commit CI tested.
 Deploy also takes an optional version (e.g. `1.0.12`) or full commit SHA, to roll back to an earlier version.
 
 ## Versions
@@ -108,7 +113,7 @@ kubectl -n shopping-list create secret docker-registry ghcr \
 
 ## Deploying
 
-Run CI (automatic on push) → Images → Deploy on the same branch, choosing the environment in Deploy. To promote
+Push to `main` (CI, then Service tests, run automatically) → Images → Deploy on `main`, choosing the environment in Deploy. To promote
 a version, run Deploy again with another environment and that version. To run the script locally instead:
 
 ```bash
